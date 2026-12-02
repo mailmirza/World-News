@@ -1,0 +1,14 @@
+name: Check feeds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tools/check_feeds.py tools/feeds_to_check.txt

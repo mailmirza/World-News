@@ -1,0 +1,32 @@
+# built-in
+https://globalnews.ca/london/feed/
+https://globalnews.ca/world/feed/
+https://www.cbc.ca/webfeed/rss/rss-topstories
+https://www.aljazeera.com/xml/rss/all.xml
+https://www.democracynow.org/democracynow.rss
+https://www.dawn.com/feeds/home
+https://tribune.com.pk/feed/pakistan
+https://tribune.com.pk/feed/technology
+# UAE candidates
+https://gulfnews.com/feed
+https://gulfnews.com/rss
+https://www.khaleejtimes.com/rss
+https://www.khaleejtimes.com/feed
+https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml
+https://www.thenationalnews.com/rss
+# World
+https://feeds.bbci.co.uk/news/world/rss.xml
+https://www.theguardian.com/world/rss
+# Canada
+https://www.ctvnews.ca/rss/ctvnews-ca-top-stories-public-rss-1.822009
+https://www.ctvnews.ca/rss
+https://www.cbc.ca/webfeed/rss/rss-canada-kitchenerwaterloo
+# Pakistan
+https://www.geo.tv/rss/1/1
+https://www.geo.tv/rss/1/0
+https://www.dawn.com/feeds/business
+https://tribune.com.pk/feed/business
+# Tech
+https://www.theverge.com/rss/index.xml
+https://feeds.arstechnica.com/arstechnica/index
+https://feeds.bbci.co.uk/news/technology/rss.xml
