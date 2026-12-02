@@ -8,6 +8,7 @@ import com.mailmirza.newsfeeds.data.FeedSnapshot
 import com.mailmirza.newsfeeds.data.FeedSource
 import com.mailmirza.newsfeeds.data.Feeds
 import com.mailmirza.newsfeeds.data.NewsRepository
+import com.mailmirza.newsfeeds.data.Region
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,10 @@ data class NewsUiState(
     val refreshing: Boolean = false,
     val lastRefresh: Long = 0L,
     val loadedCache: Boolean = false,
+    /** Region of every feed (defaults plus changes made in Sources). */
+    val regionOf: Map<String, Region> = emptyMap(),
+    /** Stories to play for each region, newest first. */
+    val playlists: Map<Region, List<Article>> = emptyMap(),
 )
 
 class NewsViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,7 +42,9 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = NewsRepository(app)
     private val snapshots = mutableMapOf<String, FeedSnapshot>()
 
-    private val _state = MutableStateFlow(NewsUiState(disabled = repo.disabledSourceIds()))
+    private val _state = MutableStateFlow(
+        NewsUiState(disabled = repo.disabledSourceIds(), regionOf = regionMap())
+    )
     val state: StateFlow<NewsUiState> = _state.asStateFlow()
 
     init {
@@ -93,6 +100,22 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         if (id !in next && snapshots[id]?.articles.isNullOrEmpty()) refresh()
     }
 
+    /** Moves a feed to the next (or previous) region. */
+    fun cycleRegion(id: String, forward: Boolean) {
+        val regions = Region.assignable
+        val current = _state.value.regionOf[id] ?: return
+        val i = regions.indexOf(current)
+        val next = regions[(i + (if (forward) 1 else -1) + regions.size) % regions.size]
+        repo.setRegion(id, next)
+        _state.update { it.copy(regionOf = regionMap()) }
+        publish()
+    }
+
+    private fun regionMap(): Map<String, Region> {
+        val overrides = repo.regionOverrides()
+        return Feeds.all.associate { it.id to (overrides[it.id] ?: it.region) }
+    }
+
     private fun publish() {
         val disabled = _state.value.disabled
         val rows = Feeds.all.filter { it.id !in disabled }.map { src ->
@@ -108,11 +131,26 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             .distinctBy { it.id }
             .sortedByDescending { it.published }
             .take(LATEST_COUNT)
-        _state.update { it.copy(rows = rows, latest = latest) }
+        val regionOf = _state.value.regionOf
+        val playlists = mutableMapOf<Region, List<Article>>()
+        playlists[Region.ALL] = rows.flatMap { it.articles }
+            .distinctBy { it.id }
+            .sortedByDescending { it.published }
+            .take(ALL_COUNT)
+        for (r in Region.assignable) {
+            playlists[r] = rows.filter { regionOf[it.source.id] == r }
+                .flatMap { it.articles }
+                .distinctBy { it.id }
+                .sortedByDescending { it.published }
+                .take(REGION_COUNT)
+        }
+        _state.update { it.copy(rows = rows, latest = latest, playlists = playlists) }
     }
 
     companion object {
         const val REFRESH_INTERVAL_MS = 30 * 60 * 1000L
         private const val LATEST_COUNT = 24
+        private const val ALL_COUNT = 60
+        private const val REGION_COUNT = 40
     }
 }

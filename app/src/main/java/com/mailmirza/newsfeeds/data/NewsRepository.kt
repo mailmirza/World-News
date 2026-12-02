@@ -114,6 +114,18 @@ class NewsRepository(context: Context) {
         prefs.edit().putStringSet(KEY_DISABLED, ids).apply()
     }
 
+    // ---- Which region each feed belongs to (overrides of the defaults in Feeds) ----------
+
+    fun regionOverrides(): Map<String, Region> = Feeds.all.mapNotNull { f ->
+        prefs.getString("region_${f.id}", null)
+            ?.let { name -> runCatching { Region.valueOf(name) }.getOrNull() }
+            ?.let { f.id to it }
+    }.toMap()
+
+    fun setRegion(sourceId: String, region: Region) {
+        prefs.edit().putString("region_$sourceId", region.name).apply()
+    }
+
     companion object {
         private const val KEY_DISABLED = "disabled_sources"
         private const val USER_AGENT =
