@@ -9,10 +9,10 @@ import org.kxml2.io.KXmlParser
 /** Samples below reproduce the quirks of the real feeds the app ships with. */
 class FeedParserTest {
 
-    private val src = FeedSource("test", "Test", "https://example.com/feed")
     private val now = 1_800_000_000_000L
 
-    private fun parse(xml: String) = FeedParser.parse(xml.toByteArray(Charsets.UTF_8), KXmlParser(), src, now)
+    private fun feed(xml: String) = FeedParser.parseFeed(xml.toByteArray(Charsets.UTF_8), KXmlParser(), "test", "Test", now)
+    private fun parse(xml: String) = feed(xml).articles
 
     @Test
     fun dawnStyle_escapedHtmlDescription_andNestedMediaTitle() {
@@ -152,5 +152,52 @@ class FeedParserTest {
         val s = parse(xml).single().summary
         assertTrue(s.length <= 301)
         assertTrue(s.endsWith("…"))
+    }
+
+    @Test
+    fun photos_arePickedUpFromEachFeedStyle() {
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>Mixed photos</title>
+<item><title>Dawn style</title><link>https://x.com/1</link>
+  <media:content url="https://img.x.com/small.webp" type="image/webp" medium="image" width="400"><media:title>cap</media:title></media:content>
+  <media:content url="https://img.x.com/big.webp" type="image/webp" medium="image" width="800"/>
+</item>
+<item><title>Global News style</title><link>https://x.com/2</link>
+  <enclosure url="https://img.x.com/g.jpg?quality=65&#038;w=720" length="1" type="image/jpeg"/>
+  <media:thumbnail url="https://img.x.com/g-thumb.jpg"/>
+</item>
+<item><title>Tribune style</title><link>https://x.com/3</link>
+  <image><img src="https://img.x.com/t.png" class="featured_image"/></image>
+</item>
+<item><title>CBC style</title><link>https://x.com/4</link>
+  <description><![CDATA[<img src='https://img.x.com/cbc.jpg' alt='x' width='460'/><p>Text of the story.</p>]]></description>
+</item>
+<item><title>Escaped HTML style</title><link>https://x.com/5</link>
+  <description>&lt;p&gt;&lt;img src=&quot;//img.x.com/dn.jpg&quot;&gt;Body&lt;/p&gt;</description>
+</item>
+<item><title>Audio enclosure, no photo</title><link>https://x.com/6</link>
+  <enclosure url="https://x.com/a.mp3" length="1" type="audio/mpeg"/>
+</item>
+</channel></rss>"""
+        val r = feed(xml)
+        assertEquals("Mixed photos", r.title)
+        val img = r.articles.associate { it.title to it.image }
+        assertEquals("https://img.x.com/big.webp", img["Dawn style"])
+        assertEquals("https://img.x.com/g.jpg?quality=65&w=720", img["Global News style"])
+        assertEquals("https://img.x.com/t.png", img["Tribune style"])
+        assertEquals("https://img.x.com/cbc.jpg", img["CBC style"])
+        assertEquals("https://img.x.com/dn.jpg", img["Escaped HTML style"])
+        assertEquals(null, img["Audio enclosure, no photo"])
+        // The photo caption inside <media:content> must not replace the headline.
+        assertTrue(r.articles.none { it.title == "cap" })
+    }
+
+    @Test
+    fun channelTitle_comesFromTheFeedNotFromItsLogo() {
+        val xml = """<rss version="2.0"><channel><title>Dawn - Home</title>
+<image><title>Logo title</title><url>https://x.com/logo.png</url></image>
+<item><title>A</title><link>https://x.com/a</link></item></channel></rss>"""
+        assertEquals("Dawn - Home", feed(xml).title)
     }
 }

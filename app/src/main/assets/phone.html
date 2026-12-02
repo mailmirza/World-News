@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Feeds · Add a feed</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #141414; color: #e5e5e5; font: 15px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 18px 40px; }
+  header { display: flex; align-items: center; gap: 8px; }
+  .logo { font-size: 20px; font-weight: 800; }
+  .logo b { color: #E50914; }
+  .conn { margin-left: auto; font-size: 12px; color: #46D369; font-weight: 700; }
+  h1 { font-size: 22px; margin: 18px 0 12px; color: #fff; }
+  label, .lbl { display: block; font-size: 12px; color: #999; margin: 14px 0 6px; }
+  .row { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; padding: 12px; border-radius: 8px; border: 1px solid #444; background: #1f1f1f; color: #fff; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 8px; padding: 12px 16px; background: #333; color: #fff; cursor: pointer; }
+  button.primary { width: 100%; background: #E50914; font-size: 16px; padding: 14px; margin-top: 16px; }
+  button:disabled { opacity: .5; }
+  .card { margin-top: 14px; border-radius: 10px; background: #1f1f1f; border: 1px solid #333; padding: 14px; }
+  .ok { font-size: 11px; font-weight: 800; letter-spacing: .12em; color: #46D369; }
+  .err { color: #ff8a80; font-size: 14px; }
+  .title { font-size: 17px; font-weight: 800; color: #fff; margin: 4px 0; }
+  .meta { font-size: 12px; color: #888; word-break: break-all; }
+  .card ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #ccc; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 7px 12px; border-radius: 16px; border: 1px solid #444; background: transparent; font-weight: 400; font-size: 13px; }
+  .chip.on { background: #fff; color: #111; font-weight: 700; border-color: #fff; }
+  .chip.new { border-style: dashed; color: #aaa; }
+  .feeds { margin-top: 26px; }
+  .feeds h2 { font-size: 12px; letter-spacing: .12em; color: #8a8a8a; margin: 0 0 6px; }
+  .feed { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #262626; }
+  .feed .n { flex: 1; min-width: 0; }
+  .feed .n small { display: block; color: #777; font-size: 11px; }
+  .feed .r { color: #888; font-size: 12px; }
+  .feed button { padding: 6px 10px; background: transparent; color: #aaa; font-size: 18px; }
+  .menu { display: none; gap: 6px; flex-wrap: wrap; padding: 4px 2px 10px; }
+  .menu.open { display: flex; }
+  .menu button { padding: 8px 10px; font-size: 13px; background: #262626; }
+  .msg { margin-top: 12px; font-size: 14px; color: #c8f0d6; }
+  .off { opacity: .55; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo"><b>News</b> Feeds</div>
+    <div class="conn" id="conn">● Connected to TV</div>
+  </header>
+
+  <h1>Add a feed</h1>
+  <label for="url">Feed link or website</label>
+  <div class="row">
+    <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="e.g. dawn.com or a feed link">
+    <button id="check" type="button">Check</button>
+  </div>
+
+  <div id="result"></div>
+
+  <div id="addBox" style="display:none">
+    <label for="name">Name on the TV</label>
+    <div class="row"><input id="name" type="text"></div>
+    <span class="lbl">Region</span>
+    <div class="chips" id="regions"></div>
+    <button id="add" class="primary" type="button">Add to TV</button>
+  </div>
+  <div class="msg" id="msg"></div>
+
+  <section class="feeds">
+    <h2>YOUR FEEDS</h2>
+    <div id="feeds"></div>
+  </section>
+</main>
+
+<script>
+const KEY = new URLSearchParams(location.search).get('k') || '';
+let state = { regions: [], feeds: [] };
+let found = null;
+let region = null;      // chosen region id
+let newRegion = null;   // label for a new region
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-Key': KEY, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 403) {
+    document.getElementById('conn').textContent = '● Link expired';
+    document.getElementById('conn').style.color = '#ff8a80';
+    throw new Error('This link has expired. Scan the code on the TV again.');
+  }
+  return res.json();
+}
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  });
+  kids.flat().forEach(k => e.append(k instanceof Node ? k : document.createTextNode(String(k))));
+  return e;
+}
+
+function regionLabel(id) {
+  const r = state.regions.find(r => r.id === id);
+  return r ? r.label : id;
+}
+
+function drawRegions() {
+  const box = document.getElementById('regions');
+  box.replaceChildren();
+  state.regions.forEach(r => box.append(el('button', {
+    type: 'button', class: 'chip' + (region === r.id && !newRegion ? ' on' : ''),
+    onclick: () => { region = r.id; newRegion = null; drawRegions(); },
+  }, r.label)));
+  if (newRegion) box.append(el('button', { type: 'button', class: 'chip on' }, newRegion));
+  box.append(el('button', {
+    type: 'button', class: 'chip new',
+    onclick: () => {
+      const label = (prompt('Name of the new region (e.g. UAE)') || '').trim();
+      if (label) { newRegion = label.slice(0, 20); region = null; drawRegions(); }
+    },
+  }, '+ New region'));
+}
+
+function drawFeeds() {
+  const box = document.getElementById('feeds');
+  box.replaceChildren();
+  state.feeds.forEach(f => {
+    const menu = el('div', { class: 'menu' },
+      el('button', { type: 'button', onclick: async () => {
+        const name = prompt('New name', f.name);
+        if (name && name.trim()) update(await api('/api/update', { id: f.id, name: name.trim() }));
+      } }, 'Rename'),
+      ...state.regions.filter(r => r.id !== f.region).map(r =>
+        el('button', { type: 'button', onclick: async () => update(await api('/api/update', { id: f.id, region: r.id })) }, 'Move to ' + r.label)),
+      el('button', { type: 'button', onclick: async () => update(await api('/api/update', { id: f.id, enabled: !f.enabled })) },
+        f.enabled ? 'Turn off' : 'Turn on'),
+      f.builtIn ? '' : el('button', { type: 'button', onclick: async () => {
+        if (confirm('Remove ' + f.name + ' from the TV?')) update(await api('/api/remove', { id: f.id }));
+      } }, 'Remove'),
+    );
+    box.append(
+      el('div', { class: 'feed' + (f.enabled ? '' : ' off') },
+        el('div', { class: 'n' }, f.name, el('small', {}, f.enabled ? (f.builtIn ? 'Built in' : 'Added') : 'Switched off')),
+        el('div', { class: 'r' }, regionLabel(f.region)),
+        el('button', { type: 'button', 'aria-label': 'Options for ' + f.name, onclick: () => menu.classList.toggle('open') }, '⋯'),
+      ),
+      menu,
+    );
+  });
+}
+
+function update(res) {
+  if (res && res.state) { state = res.state; drawFeeds(); drawRegions(); }
+}
+
+async function check() {
+  const input = document.getElementById('url').value.trim();
+  const result = document.getElementById('result');
+  document.getElementById('msg').textContent = '';
+  if (!input) return;
+  const btn = document.getElementById('check');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  result.replaceChildren(el('div', { class: 'card' }, 'Looking for a news feed…'));
+  document.getElementById('addBox').style.display = 'none';
+  try {
+    const r = await api('/api/check', { url: input });
+    if (!r.ok) {
+      found = null;
+      result.replaceChildren(el('div', { class: 'card' }, el('div', { class: 'err' }, r.error || 'No feed found')));
+      return;
+    }
+    found = r;
+    const already = state.feeds.find(f => f.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') ===
+                                          r.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
+    result.replaceChildren(el('div', { class: 'card' },
+      el('div', { class: 'ok' }, already ? '✓ ALREADY ON YOUR TV' : '✓ FEED FOUND'),
+      el('div', { class: 'title' }, r.title),
+      el('div', { class: 'meta' }, r.count + ' stories · ' + (r.withPhotos > 0 ? 'with photos' : 'no photos') + ' · ' + r.url),
+      el('ul', {}, r.headlines.map(h => el('li', {}, h))),
+    ));
+    document.getElementById('name').value = already ? already.name : r.title;
+    region = already ? already.region : (region || (state.regions[0] && state.regions[0].id));
+    newRegion = null;
+    drawRegions();
+    document.getElementById('addBox').style.display = 'block';
+  } catch (e) {
+    result.replaceChildren(el('div', { class: 'card' }, el('div', { class: 'err' }, e.message)));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Check';
+  }
+}
+
+async function add() {
+  if (!found) return;
+  const btn = document.getElementById('add');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/add', {
+      url: found.url,
+      name: document.getElementById('name').value.trim() || found.title,
+      region: region || '',
+      newRegion: newRegion || '',
+    });
+    if (r.ok) {
+      update(r);
+      document.getElementById('msg').textContent = '✓ ' + r.message;
+      document.getElementById('addBox').style.display = 'none';
+      document.getElementById('result').replaceChildren();
+      document.getElementById('url').value = '';
+      found = null;
+    } else {
+      document.getElementById('msg').textContent = r.error || 'Could not add';
+    }
+  } catch (e) {
+    document.getElementById('msg').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('check').addEventListener('click', check);
+document.getElementById('url').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+document.getElementById('add').addEventListener('click', add);
+
+api('/api/state').then(update).catch(e => { document.getElementById('msg').textContent = e.message; });
+</script>
+</body>
+</html>

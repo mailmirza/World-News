@@ -1,36 +1,36 @@
 # News Feeds
 
-A simple Android TV app for reading headlines from RSS feeds. It's made for the remote: each feed has its own row of cards, and each card shows a headline with a 2–4 line description. Open a story to see a QR code, then scan it with your phone to read the full article.
+An Android TV app that plays news from RSS feeds like a news channel. One story fills the screen, with its photo, headline and a short description, and moves on by itself. Stories are grouped by region, and a QR button opens the full story on your phone.
 
-## Features
+## On screen
 
-- **Rows of headlines.** "Latest" (all feeds merged, newest first) appears at the top, followed by one row per feed.
-- **Story view.** Shows the headline, a short description and a QR code that links to the original article. Use **Previous** and **Next story** to move through the row without going back.
-- **Sources screen.** Turns feeds on or off on the TV. The choice is kept.
-- **Works offline.** The last stories are cached, so the app opens instantly. If a feed fails, its saved stories stay visible.
-- **Auto refresh.** Feeds refresh when the app opens and every 30 minutes while it's on screen. The **Refresh** button forces an update.
-- Reads RSS 2.0 and Atom. It handles escaped HTML, HTML entities, 2-digit years and the WordPress "The post … appeared first on" footers.
+- **One story at a time.** The story's photo fills the right side, fading into the dark, and zooms in slowly. Stories without a photo get the region's colour instead. Each story stays for 12 seconds, shown by a progress bar.
+- **Regions.** All, World, Canada, Pakistan and Tech, plus any you create (for example UAE). Tabs at the top show which region is playing. When a region runs out, the next one starts.
+- **Up next.** A strip at the bottom shows the next three stories with thumbnails.
+- **Time in words.** For example "20 minutes ago", "1 hour ago", "12 days ago".
+- **2-week rule.** Stories published more than 14 days ago are dropped everywhere.
 
-## Feeds
+## Remote
 
-The starting feeds are in [`Models.kt`](app/src/main/java/com/mailmirza/newsfeeds/data/Models.kt) (`Feeds.all`). To add, remove or reorder a feed, edit that list and push.
-
-| Feed | URL |
+| Key | Action |
 |---|---|
-| Global News · London | https://globalnews.ca/london/feed/ |
-| Global News · World | https://globalnews.ca/world/feed/ |
-| CBC · Top Stories | https://www.cbc.ca/webfeed/rss/rss-topstories |
-| Al Jazeera | https://www.aljazeera.com/xml/rss/all.xml |
-| Democracy Now! | https://www.democracynow.org/democracynow.rss |
-| Dawn | https://www.dawn.com/feeds/home |
-| Express Tribune · Pakistan | https://tribune.com.pk/feed/pakistan |
-| Express Tribune · Technology | https://tribune.com.pk/feed/technology |
+| ▲ | Region picker |
+| ◀ ▶ | Previous / next story |
+| OK | Pause / play |
+| ▼ | Buttons: QR, Pause, Next, Refresh, Sources |
+| BACK | Close whatever is open |
+
+## Adding feeds
+
+- **From your phone.** Go to Sources → *Add a feed from your phone*. The TV shows a QR code and starts a small web page, served only on your home Wi-Fi and only while that screen is open. Every request needs the one-time key in the QR code. On the phone, paste a feed link or just a website (e.g. `dawn.com`): the TV finds the feed and shows a preview. Then pick or create a region and tap **Add to TV**. The same page lets you rename, move, switch off or remove feeds.
+- **Suggested feeds.** Sources → *Browse suggested feeds* shows a ready-made list by region. Press OK to add or remove a feed. The list is in [`Suggested.kt`](app/src/main/java/com/mailmirza/newsfeeds/data/Suggested.kt). `tools/check_feeds.py` re-checks every address on GitHub whenever `tools/` changes.
+- **On the TV.** In Sources, OK switches a feed on or off and ◀ ▶ moves it to another region.
+
+Your feeds and regions are saved on the TV (`feeds-config.json`). The eight starting feeds are in [`Models.kt`](app/src/main/java/com/mailmirza/newsfeeds/data/Models.kt).
 
 ## Build
 
 Every push to `main` triggers GitHub Actions. It runs the unit tests, builds the APK and attaches `NewsFeeds.apk` to a new GitHub Release.
-
-To install on the TV from a PC with adb:
 
 ```powershell
 adb connect <TV-IP>:5555
@@ -48,12 +48,10 @@ Release builds are signed with a key that is **not** in this repo. CI reads it f
 | `NEWSFEEDS_KEY_ALIAS` | key alias |
 | `NEWSFEEDS_KEY_PASSWORD` | key password |
 
-If the secrets are missing, CI publishes a debug build as a workflow artifact instead. To build a signed release locally, put a `keystore.properties` file (git-ignored) in the project root with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
-
 Every update must be signed with the same key, or Android will refuse to install it over the existing app. Keep a backup of the keystore.
 
 ## Tech
 
-Kotlin · Jetpack Compose for TV (`androidx.tv:tv-material`) · OkHttp · ZXing (QR codes) · Android's built-in XmlPullParser. Minimum Android 8.0 (API 26).
+Kotlin · Jetpack Compose for TV · OkHttp · Coil (photos) · NanoHTTPD (phone page) · ZXing (QR codes) · Android's built-in XmlPullParser. Minimum Android 8.0 (API 26).
 
-News content belongs to the respective publishers. This app only shows headlines and the short descriptions their public feeds provide, and links back to the original articles.
+News content belongs to the respective publishers. This app only shows the headlines, short descriptions and photos their public feeds provide, and links back to the original articles.

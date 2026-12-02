@@ -1,30 +1,5 @@
 package com.mailmirza.newsfeeds.data
 
-/** One news feed the app reads. */
-data class FeedSource(
-    val id: String,
-    val name: String,
-    val url: String,
-    /** Accent colour (ARGB) for this feed's tiles and hero backdrop. */
-    val color: Long = 0xFF3A3A6A,
-    /** Default region; can be changed on the TV in Sources. */
-    val region: Region = Region.WORLD,
-)
-
-/** Groups of feeds the player can play. ALL plays every feed, newest first. */
-enum class Region(val label: String, val color: Long) {
-    ALL("All", 0xFF7A1018),
-    WORLD("World", 0xFF1B4F8A),
-    CANADA("Canada", 0xFF8B1A1A),
-    PAKISTAN("Pakistan", 0xFF14803F),
-    TECH("Tech", 0xFF5B2A86);
-
-    companion object {
-        /** The regions a feed can belong to (everything except ALL). */
-        val assignable = entries.filter { it != ALL }
-    }
-}
-
 /** One headline as shown on screen. */
 data class Article(
     val id: String,
@@ -35,24 +10,71 @@ data class Article(
     val link: String,
     /** Publish time in epoch millis (falls back to the time it was fetched). */
     val published: Long,
+    /** Photo from the feed, if it has one. */
+    val image: String? = null,
 )
 
-/**
- * The feeds the app starts with. To add, remove or reorder a feed, edit this list.
- * Feeds can also be switched on and off on the TV from the Sources screen.
- */
+/** A group of feeds the player can play. "all" plays every feed. */
+data class Region(
+    val id: String,
+    val label: String,
+    val color: Long,
+)
+
+object Regions {
+    val ALL = Region("all", "All", 0xFF7A1018)
+    val WORLD = Region("world", "World", 0xFF1B4F8A)
+    val CANADA = Region("canada", "Canada", 0xFF8B1A1A)
+    val PAKISTAN = Region("pakistan", "Pakistan", 0xFF14803F)
+    val TECH = Region("tech", "Tech", 0xFF5B2A86)
+    val UAE = Region("uae", "UAE", 0xFF8A6412)
+
+    /** Regions every install starts with (besides ALL). */
+    val defaults = listOf(WORLD, CANADA, PAKISTAN, TECH)
+
+    /** Colours for regions the user creates, used in turn. */
+    val palette = listOf(0xFF8A6412, 0xFF0E5E5A, 0xFFA0461B, 0xFF3A3A8A, 0xFF7A1F5B, 0xFF2F6B2F)
+
+    /** Regions the suggested list may introduce if the user doesn't have them yet. */
+    val known = defaults + UAE
+}
+
+/** A feed the user has (built-in or added). */
+data class FeedEntry(
+    val id: String,
+    val name: String,
+    val url: String,
+    val regionId: String,
+    val enabled: Boolean = true,
+    val builtIn: Boolean = false,
+)
+
+/** The feeds a new install starts with. */
 object Feeds {
-    val all = listOf(
-        FeedSource("globalnews-london", "Global News · London", "https://globalnews.ca/london/feed/", 0xFF0B3D6E, Region.CANADA),
-        FeedSource("globalnews-world", "Global News · World", "https://globalnews.ca/world/feed/", 0xFF1B4F8A, Region.WORLD),
-        FeedSource("cbc-top", "CBC · Top Stories", "https://www.cbc.ca/webfeed/rss/rss-topstories", 0xFF8B1A1A, Region.CANADA),
-        FeedSource("aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", 0xFF8A6412, Region.WORLD),
-        FeedSource("democracynow", "Democracy Now!", "https://www.democracynow.org/democracynow.rss", 0xFF5B2A86, Region.WORLD),
-        FeedSource("dawn", "Dawn", "https://www.dawn.com/feeds/home", 0xFF0E5E5A, Region.PAKISTAN),
-        FeedSource("tribune-pakistan", "Express Tribune · Pakistan", "https://tribune.com.pk/feed/pakistan", 0xFFA0461B, Region.PAKISTAN),
-        FeedSource("tribune-tech", "Express Tribune · Technology", "https://tribune.com.pk/feed/technology", 0xFF7A3A12, Region.TECH),
+    val builtIn = listOf(
+        FeedEntry("globalnews-london", "Global News · London", "https://globalnews.ca/london/feed/", "canada", builtIn = true),
+        FeedEntry("globalnews-world", "Global News · World", "https://globalnews.ca/world/feed/", "world", builtIn = true),
+        FeedEntry("cbc-top", "CBC · Top Stories", "https://www.cbc.ca/webfeed/rss/rss-topstories", "canada", builtIn = true),
+        FeedEntry("aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world", builtIn = true),
+        FeedEntry("democracynow", "Democracy Now!", "https://www.democracynow.org/democracynow.rss", "world", builtIn = true),
+        FeedEntry("dawn", "Dawn", "https://www.dawn.com/feeds/home", "pakistan", builtIn = true),
+        FeedEntry("tribune-pakistan", "Express Tribune · Pakistan", "https://tribune.com.pk/feed/pakistan", "pakistan", builtIn = true),
+        FeedEntry("tribune-tech", "Express Tribune · Technology", "https://tribune.com.pk/feed/technology", "tech", builtIn = true),
     )
 
-    private val byId = all.associateBy { it.id }
-    fun colorOf(sourceId: String): Long = byId[sourceId]?.color ?: 0xFF3A3A6A
+    /** Same address, ignoring http/https, "www." and a trailing slash. */
+    fun sameUrl(a: String, b: String): Boolean = normalize(a) == normalize(b)
+
+    fun normalize(u: String): String =
+        u.trim().lowercase()
+            .removePrefix("https://").removePrefix("http://")
+            .removePrefix("www.")
+            .trimEnd('/')
 }
+
+/** One entry in the built-in "Suggested feeds" list. */
+data class SuggestedFeed(
+    val name: String,
+    val url: String,
+    val regionId: String,
+)

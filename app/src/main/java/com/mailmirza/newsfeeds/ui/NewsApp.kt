@@ -4,6 +4,7 @@ package com.mailmirza.newsfeeds.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -14,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,14 +30,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +44,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -57,6 +60,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,55 +76,44 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.request.ImageRequest
 import com.mailmirza.newsfeeds.data.Article
-import com.mailmirza.newsfeeds.data.Feeds
 import com.mailmirza.newsfeeds.data.Region
+import com.mailmirza.newsfeeds.data.Regions
 import kotlinx.coroutines.delay
-import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
-
-// ---- Palette -------------------------------------------------------------------------------
-
-private val Bg = Color(0xFF141414)
-private val Red = Color(0xFFE50914)
-private val White = Color.White
-private val Light = Color(0xFFE5E5E5)
-private val Muted = Color(0xFFAAAAAA)
-private val Dim = Color(0xFF8A8A8A)
 
 /** How long each story stays on screen before moving on. */
 private const val STORY_MS = 12_000
 
-private val Side = 42.dp
-
-private enum class Mode { PLAY, BUTTONS, PICKER, QR, SOURCES }
-
-private fun regionColor(r: Region) = Color(r.color)
-private fun tint(r: Region) = lerp(regionColor(r), White, 0.55f)
+internal enum class Mode { PLAY, BUTTONS, PICKER, QR, SOURCES, ADD_PHONE, SUGGESTED }
 
 // ---- App -----------------------------------------------------------------------------------
 
 @Composable
 fun NewsApp(vm: NewsViewModel) {
     val state by vm.state.collectAsState()
-    var regionName by rememberSaveable { mutableStateOf(Region.ALL.name) }
+    var regionId by rememberSaveable { mutableStateOf(Regions.ALL.id) }
     var currentId by rememberSaveable { mutableStateOf<String?>(null) }
     var paused by rememberSaveable { mutableStateOf(false) }
     var mode by remember { mutableStateOf(Mode.PLAY) }
 
-    val region = Region.valueOf(regionName)
-    val playlist = state.playlists[region].orEmpty()
+    val region = state.region(regionId) ?: Regions.ALL
+    val playlist = state.playlists[region.id].orEmpty()
     val index = playlist.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     val article = playlist.getOrNull(index)
 
     /** The region that plays after this one runs out (ALL just starts again). */
     fun nextRegionAfter(r: Region): Region? {
-        if (r == Region.ALL) return null
-        val list = Region.assignable
-        val i = list.indexOf(r)
-        return (1..list.size).map { list[(i + it) % list.size] }
-            .firstOrNull { state.playlists[it].orEmpty().isNotEmpty() }
+        if (r.id == Regions.ALL.id) return null
+        val list = state.regions
+        if (list.isEmpty()) return null
+        val i = list.indexOfFirst { it.id == r.id }
+        return (1..list.size).map { list[(i + it + list.size) % list.size] }
+            .firstOrNull { state.playlists[it.id].orEmpty().isNotEmpty() }
     }
 
     val goNext: () -> Unit = {
@@ -127,9 +121,9 @@ fun NewsApp(vm: NewsViewModel) {
             currentId = playlist[index + 1].id
         } else {
             val nr = nextRegionAfter(region)
-            if (nr != null && nr != region) {
-                regionName = nr.name
-                currentId = state.playlists[nr].orEmpty().firstOrNull()?.id
+            if (nr != null && nr.id != region.id) {
+                regionId = nr.id
+                currentId = state.playlists[nr.id].orEmpty().firstOrNull()?.id
             } else {
                 currentId = playlist.firstOrNull()?.id
             }
@@ -142,7 +136,7 @@ fun NewsApp(vm: NewsViewModel) {
 
     // ---- Auto-advance with a progress bar ----
     val running = !paused && mode == Mode.PLAY && article != null
-    val storyKey = "${region.name}|${article?.id}"
+    val storyKey = "${region.id}|${article?.id}"
     val progress = remember { Animatable(0f) }
     var progressKey by remember { mutableStateOf("") }
     LaunchedEffect(storyKey, running) {
@@ -161,21 +155,24 @@ fun NewsApp(vm: NewsViewModel) {
     val qrFocus = remember { FocusRequester() }
     val pickerFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
-    val sourcesFocus = remember { FocusRequester() }
     LaunchedEffect(mode) {
         delay(60)
         runCatching {
             when (mode) {
-                Mode.PLAY -> rootFocus
-                Mode.BUTTONS -> qrFocus
-                Mode.PICKER -> pickerFocus
-                Mode.QR -> closeFocus
-                Mode.SOURCES -> sourcesFocus
-            }.requestFocus()
+                Mode.PLAY -> rootFocus.requestFocus()
+                Mode.BUTTONS -> qrFocus.requestFocus()
+                Mode.PICKER -> pickerFocus.requestFocus()
+                Mode.QR -> closeFocus.requestFocus()
+                else -> Unit // settings screens focus themselves
+            }
         }
     }
     BackHandler(enabled = mode != Mode.PLAY) {
-        mode = if (mode == Mode.QR) Mode.BUTTONS else Mode.PLAY
+        mode = when (mode) {
+            Mode.QR -> Mode.BUTTONS
+            Mode.ADD_PHONE, Mode.SUGGESTED -> Mode.SOURCES
+            else -> Mode.PLAY
+        }
     }
 
     MaterialTheme(
@@ -192,15 +189,21 @@ fun NewsApp(vm: NewsViewModel) {
                 .fillMaxSize()
                 .background(Bg)
         ) {
-            if (mode == Mode.SOURCES) {
-                SourcesScreen(
+            when (mode) {
+                Mode.SOURCES -> SourcesScreen(
                     state = state,
-                    firstFocus = sourcesFocus,
-                    onToggle = vm::toggleSource,
-                    onCycleRegion = vm::cycleRegion,
+                    vm = vm,
+                    onAddFromPhone = { mode = Mode.ADD_PHONE },
+                    onSuggested = { mode = Mode.SUGGESTED },
                 )
-            } else {
-                Player(
+                Mode.ADD_PHONE -> AddFromPhoneScreen(
+                    state = state,
+                    vm = vm,
+                    onDone = { mode = Mode.SOURCES },
+                    onSuggested = { mode = Mode.SUGGESTED },
+                )
+                Mode.SUGGESTED -> SuggestedScreen(state = state, vm = vm)
+                else -> Player(
                     state = state,
                     region = region,
                     playlist = playlist,
@@ -219,7 +222,7 @@ fun NewsApp(vm: NewsViewModel) {
                     onButtons = { mode = Mode.BUTTONS },
                     onLeaveButtons = { mode = Mode.PLAY },
                     onQr = { if (article != null) mode = Mode.QR },
-                    onRefresh = vm::refresh,
+                    onRefresh = { vm.refresh() },
                     onSources = { mode = Mode.SOURCES },
                 )
             }
@@ -230,8 +233,8 @@ fun NewsApp(vm: NewsViewModel) {
                     current = region,
                     focus = pickerFocus,
                     onPick = { r ->
-                        regionName = r.name
-                        currentId = state.playlists[r].orEmpty().firstOrNull()?.id
+                        regionId = r.id
+                        currentId = state.playlists[r.id].orEmpty().firstOrNull()?.id
                         paused = false
                         mode = Mode.PLAY
                     },
@@ -240,6 +243,27 @@ fun NewsApp(vm: NewsViewModel) {
 
             if (mode == Mode.QR && article != null) {
                 QrOverlay(article = article, focus = closeFocus, onClose = { mode = Mode.BUTTONS })
+            }
+
+            // Toast, e.g. "Gulf News added to UAE from your phone"
+            AnimatedVisibility(
+                visible = state.toast != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = Side, bottom = 24.dp),
+            ) {
+                Text(
+                    "✓  ${state.toast.orEmpty()}",
+                    color = Color(0xFFC8F0D6),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(Color(0xFF1F3A28), RoundedCornerShape(6.dp))
+                        .border(1.dp, Color(0xFF2F6B45), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                )
             }
         }
     }
@@ -270,25 +294,12 @@ private fun Player(
     onRefresh: () -> Unit,
     onSources: () -> Unit,
 ) {
-    val backdrop by animateColorAsState(
-        lerp(regionColor(region), Color.Black, 0.35f),
-        tween(700),
-        label = "backdrop",
-    )
     val buttonsOn = mode == Mode.BUTTONS
+    var photoShown by remember(article?.id) { mutableStateOf(false) }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    0f to Bg,
-                    0.45f to Bg,
-                    1f to backdrop,
-                    start = Offset(0f, 0f),
-                    end = Offset.Infinite,
-                )
-            )
             .focusRequester(rootFocus)
             .focusProperties { canFocus = mode == Mode.PLAY }
             .focusable()
@@ -320,14 +331,19 @@ private fun Player(
                 }
             }
     ) {
+        Backdrop(
+            article = article,
+            region = state.regionOfFeed(article?.sourceId.orEmpty()) ?: region,
+            onPhoto = { photoShown = it },
+        )
+
         Column(Modifier.fillMaxSize()) {
             TopBar(state = state, region = region)
 
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(start = Side, end = Side, top = 8.dp)
-                    .widthIn(max = 700.dp)
+                    .padding(start = Side, end = Side, top = 12.dp)
             ) {
                 if (article == null) {
                     Text(
@@ -353,8 +369,9 @@ private fun Player(
                     ) { a ->
                         Story(
                             a = a,
-                            region = state.regionOf[a.sourceId] ?: region,
+                            region = state.regionOfFeed(a.sourceId) ?: region,
                             position = "${index + 1} OF ${playlist.size}",
+                            narrow = photoShown && a.image != null,
                         )
                     }
                 }
@@ -415,11 +432,114 @@ private fun Player(
             }
 
             UpNext(
+                state = state,
                 region = region,
                 upcoming = if (playlist.isEmpty()) emptyList() else playlist.drop(index + 1).take(3),
                 thenRegion = thenRegion,
             )
         }
+    }
+}
+
+/**
+ * The story's photo on the right, fading into the dark on the left, with a slow zoom.
+ * Without a photo: the region colour with the publisher's name faintly behind.
+ */
+@Composable
+private fun Backdrop(article: Article?, region: Region, onPhoto: (Boolean) -> Unit) {
+    val base by animateColorAsState(
+        lerp(regionColor(region), Color.Black, 0.35f),
+        tween(700),
+        label = "backdrop",
+    )
+    Box(Modifier.fillMaxSize()) {
+        // Fallback layer (always drawn; the photo covers it when there is one)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        0f to Bg,
+                        0.45f to Bg,
+                        1f to base,
+                        start = Offset(0f, 0f),
+                        end = Offset.Infinite,
+                    )
+                )
+        )
+        if (article != null) {
+            Text(
+                watermark(article.sourceName),
+                color = White.copy(alpha = 0.07f),
+                fontSize = 92.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 128.dp, end = 38.dp),
+            )
+        }
+
+        val url = article?.image
+        if (article != null && url != null) {
+            key(article.id) {
+                val zoom = remember { Animatable(1f) }
+                LaunchedEffect(Unit) {
+                    zoom.animateTo(1.08f, tween(16_000, easing = LinearEasing))
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(660.dp, 442.dp)
+                        .clip(RoundedCornerShape(0.dp))
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(url)
+                            .crossfade(600)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onState = { onPhoto(it is AsyncImagePainter.State.Success) },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = zoom.value
+                                scaleY = zoom.value
+                                transformOrigin = TransformOrigin(0.7f, 0.4f)
+                            },
+                    )
+                }
+            }
+        }
+
+        // Scrims: left fade, bottom fade, top shade (as in the wireframe)
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .size(675.dp, 442.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Bg,
+                        0.3f to Bg,
+                        0.55f to Bg.copy(alpha = 0.85f),
+                        1f to Bg.copy(alpha = 0f),
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .padding(top = 240.dp)
+                .fillMaxWidth()
+                .height(204.dp)
+                .background(Brush.verticalGradient(listOf(Bg.copy(alpha = 0f), Bg)))
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(82.dp)
+                .background(Brush.verticalGradient(listOf(Color(0xBF000000), Color(0x00000000))))
+        )
     }
 }
 
@@ -441,9 +561,9 @@ private fun TopBar(state: NewsUiState, region: Region) {
         Text("News", color = Red, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
         Text(" Feeds", color = White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.width(22.dp))
-        Region.entries.forEach { r ->
-            val active = r == region
-            val hasStories = state.playlists[r].orEmpty().isNotEmpty()
+        state.allRegions.forEach { r ->
+            val active = r.id == region.id
+            val hasStories = state.playlists[r.id].orEmpty().isNotEmpty()
             Text(
                 r.label,
                 color = when {
@@ -453,10 +573,11 @@ private fun TopBar(state: NewsUiState, region: Region) {
                 },
                 fontSize = 11.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
                 modifier = Modifier
                     .padding(end = 4.dp)
                     .background(if (active) White else Color.Transparent, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
             )
         }
         Spacer(Modifier.weight(1f))
@@ -480,8 +601,8 @@ private fun TopBar(state: NewsUiState, region: Region) {
 }
 
 @Composable
-private fun Story(a: Article, region: Region, position: String) {
-    Column {
+private fun Story(a: Article, region: Region, position: String, narrow: Boolean) {
+    Column(Modifier.width(if (narrow) 495.dp else 615.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 region.label.uppercase(Locale.ENGLISH),
@@ -498,7 +619,7 @@ private fun Story(a: Article, region: Region, position: String) {
                 color = tint(region),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.15.em,
+                letterSpacing = 0.14.em,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 10.dp),
@@ -508,8 +629,8 @@ private fun Story(a: Article, region: Region, position: String) {
         Text(
             a.title,
             color = White,
-            fontSize = 36.sp,
-            lineHeight = 40.sp,
+            fontSize = 33.sp,
+            lineHeight = 37.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
@@ -519,9 +640,9 @@ private fun Story(a: Article, region: Region, position: String) {
             Text(
                 a.summary,
                 color = Light,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                maxLines = 4,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -529,7 +650,7 @@ private fun Story(a: Article, region: Region, position: String) {
 }
 
 @Composable
-private fun PlayerButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
         modifier = modifier.focusProperties { canFocus = enabled },
@@ -547,45 +668,55 @@ private fun PlayerButton(label: String, enabled: Boolean, onClick: () -> Unit, m
     }
 }
 
+/** "Up next" footer, 20% taller than before, with photo thumbnails. */
 @Composable
-private fun UpNext(region: Region, upcoming: List<Article>, thenRegion: Region?) {
+private fun UpNext(state: NewsUiState, region: Region, upcoming: List<Article>, thenRegion: Region?) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Color(0x8C000000))
-            .padding(horizontal = Side, vertical = 12.dp),
+            .background(Color(0x9E000000))
+            .padding(horizontal = Side, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            if (region == Region.ALL) "UP NEXT" else "UP NEXT\nIN ${region.label.uppercase(Locale.ENGLISH)}",
+            if (region.id == Regions.ALL.id) "UP NEXT" else "UP NEXT\nIN ${region.label.uppercase(Locale.ENGLISH)}",
             color = tint(region),
-            fontSize = 9.sp,
-            lineHeight = 13.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.18.em,
-            modifier = Modifier.width(92.dp),
+            modifier = Modifier.width(96.dp),
         )
         if (upcoming.isEmpty()) {
-            Text("Last story in ${region.label}", color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("Last story in ${region.label}", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
         } else {
             upcoming.forEach { a ->
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "${a.sourceName} · ${timeAgo(a.published)}",
-                        color = Color(0xFF9A9A9A),
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        a.title,
-                        color = Light,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                val r = state.regionOfFeed(a.sourceId) ?: region
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Thumb(a, r)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${a.sourceName} · ${timeAgo(a.published)}",
+                            color = Color(0xFFA8A8A8),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            a.title,
+                            color = Light,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
             }
             repeat(3 - upcoming.size) { Spacer(Modifier.weight(1f)) }
@@ -594,8 +725,28 @@ private fun UpNext(region: Region, upcoming: List<Article>, thenRegion: Region?)
             if (thenRegion != null) "Then: ${thenRegion.label} ›" else "Then: start again ›",
             color = Color(0xFFCCCCCC),
             fontSize = 10.sp,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun Thumb(a: Article, region: Region) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        Modifier
+            .size(86.dp, 49.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(regionColor(region), Color(0xFF1C1C1C))))
+    ) {
+        if (a.image != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(a.image).crossfade(300).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -630,12 +781,12 @@ private fun RegionPicker(state: NewsUiState, current: Region, focus: FocusReques
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Region.entries.forEach { r ->
-                    val list = state.playlists[r].orEmpty()
-                    val feeds = if (r == Region.ALL) {
+                state.allRegions.forEach { r ->
+                    val list = state.playlists[r.id].orEmpty()
+                    val feeds = if (r.id == Regions.ALL.id) {
                         "Every feed, newest first"
                     } else {
-                        Feeds.all.filter { it.id !in state.disabled && state.regionOf[it.id] == r }
+                        state.feeds.filter { it.enabled && it.regionId == r.id }
                             .joinToString(" · ") { it.name }
                             .ifEmpty { "No feeds in this region" }
                     }
@@ -644,7 +795,7 @@ private fun RegionPicker(state: NewsUiState, current: Region, focus: FocusReques
                         modifier = Modifier
                             .weight(1f)
                             .height(180.dp)
-                            .then(if (r == current) Modifier.focusRequester(focus) else Modifier),
+                            .then(if (r.id == current.id) Modifier.focusRequester(focus) else Modifier),
                         shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
                         colors = CardDefaults.colors(
                             containerColor = Color.Transparent,
@@ -664,7 +815,7 @@ private fun RegionPicker(state: NewsUiState, current: Region, focus: FocusReques
                                 )
                                 .padding(14.dp)
                         ) {
-                            Text(r.label, color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(r.label, color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                             Text(
                                 feeds,
                                 color = Color(0xFFDDDDDD),
@@ -686,7 +837,7 @@ private fun RegionPicker(state: NewsUiState, current: Region, focus: FocusReques
                                 )
                             }
                             Text(
-                                "${list.size} stories" + if (r == current) " · now playing" else "",
+                                "${list.size} stories" + if (r.id == current.id) " · now playing" else "",
                                 color = White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -758,139 +909,3 @@ private fun QrOverlay(article: Article, focus: FocusRequester, onClose: () -> Un
         }
     }
 }
-
-// ---- Sources: on/off and region per feed ---------------------------------------------------
-
-@Composable
-private fun SourcesScreen(
-    state: NewsUiState,
-    firstFocus: FocusRequester,
-    onToggle: (String) -> Unit,
-    onCycleRegion: (String, Boolean) -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Side, end = Side, top = 20.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("News", color = Red, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text(" Feeds", color = White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("  ·  Sources", color = Muted, fontSize = 18.sp, modifier = Modifier.padding(start = 6.dp))
-        }
-        Text(
-            "OK switches a feed on or off · ◀ ▶ changes its region · BACK when done",
-            color = Dim,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
-        )
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp, start = 6.dp),
-        ) {
-            items(Feeds.all, key = { it.id }) { src ->
-                val on = src.id !in state.disabled
-                val region = state.regionOf[src.id] ?: src.region
-                val row = state.rows.find { it.source.id == src.id }
-                val status = when {
-                    !on -> "Switched off"
-                    row == null -> ""
-                    row.error != null && row.articles.isNotEmpty() ->
-                        "Problem: ${row.error} · showing ${row.articles.size} saved stories"
-                    row.error != null -> "Problem: ${row.error}"
-                    row.articles.isEmpty() -> "Loading…"
-                    else -> "${row.articles.size} stories · updated ${timeAgo(row.fetchedAt)}"
-                }
-                Card(
-                    onClick = { onToggle(src.id) },
-                    modifier = Modifier
-                        .width(760.dp)
-                        .then(if (src == Feeds.all.first()) Modifier.focusRequester(firstFocus) else Modifier)
-                        .onPreviewKeyEvent { e ->
-                            when (e.key) {
-                                Key.DirectionLeft, Key.DirectionRight -> {
-                                    if (e.type == KeyEventType.KeyDown) {
-                                        onCycleRegion(src.id, e.key == Key.DirectionRight)
-                                    }
-                                    true
-                                }
-                                else -> false
-                            }
-                        },
-                    shape = CardDefaults.shape(RoundedCornerShape(5.dp)),
-                    colors = CardDefaults.colors(containerColor = Color(0xFF242424), focusedContainerColor = Color(0xFF363636)),
-                    border = CardDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.dp, White), shape = RoundedCornerShape(5.dp)),
-                    ),
-                    scale = CardDefaults.scale(focusedScale = 1.02f),
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .width(7.dp)
-                                .height(48.dp)
-                                .background(
-                                    if (on) regionColor(region) else Color(0xFF444444),
-                                    RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp),
-                                )
-                        )
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .padding(start = 14.dp, top = 7.dp, bottom = 7.dp)
-                        ) {
-                            Text(src.name, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                status,
-                                color = if (on && row?.error != null) Color(0xFFFF8A80) else Muted,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            "◀  ${region.label}  ▶",
-                            color = tint(region),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .width(150.dp)
-                                .padding(end = 12.dp),
-                        )
-                        Text(
-                            if (on) "ON" else "OFF",
-                            color = if (on) Color(0xFF46D369) else Dim,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.1.em,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---- Helpers -----------------------------------------------------------------------------------
-
-private fun timeAgo(millis: Long): String {
-    if (millis <= 0L) return "never"
-    val mins = (System.currentTimeMillis() - millis) / 60_000L
-    return when {
-        mins < 1 -> "just now"
-        mins < 60 -> "$mins min ago"
-        mins < 24 * 60 -> "${mins / 60} h ago"
-        else -> "${mins / (24 * 60)} d ago"
-    }
-}
-
-private fun clockTime(millis: Long): String =
-    SimpleDateFormat("h:mm a", Locale.ENGLISH).format(millis)
-
-private fun hostOf(link: String): String =
-    runCatching { URI(link).host?.removePrefix("www.") }.getOrNull().orEmpty()
