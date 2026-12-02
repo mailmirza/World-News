@@ -90,8 +90,11 @@ class PhoneServer private constructor(
             "/api/add" -> {
                 val url = body.optString("url").trim()
                 val name = body.optString("name").trim()
-                val regionKey = body.optString("newRegion").trim().ifEmpty { body.optString("region").trim() }
-                if (url.isEmpty() || regionKey.isEmpty()) return fail("Missing feed or region")
+                // No region chosen: use the first one rather than refusing.
+                val regionKey = body.optString("newRegion").trim()
+                    .ifEmpty { body.optString("region").trim() }
+                    .ifEmpty { vm.state.value.regions.firstOrNull()?.id ?: "world" }
+                if (url.isEmpty()) return fail("Missing feed address")
                 val msg = onMain {
                     val region = vm.ensureRegion(regionKey)
                     val entry = vm.addFeed(name.ifEmpty { url }, url, region.id)

@@ -40,6 +40,7 @@
   .menu.open { display: flex; }
   .menu button { padding: 8px 10px; font-size: 13px; background: #262626; }
   .msg { margin-top: 12px; font-size: 14px; color: #c8f0d6; }
+  .msg.bad { color: #ff8a80; }
   .off { opacity: .55; }
 </style>
 </head>
@@ -154,8 +155,20 @@ function drawFeeds() {
   });
 }
 
+function say(text, bad) {
+  const m = document.getElementById('msg');
+  m.textContent = text;
+  m.className = 'msg' + (bad ? ' bad' : '');
+}
+
 function update(res) {
-  if (res && res.state) { state = res.state; drawFeeds(); drawRegions(); }
+  // /api/state answers with the state itself; add/update/remove wrap it in "state".
+  const s = res && (res.state || (Array.isArray(res.regions) ? res : null));
+  if (!s) return;
+  state = s;
+  if (!region || !state.regions.some(r => r.id === region)) region = state.regions[0] ? state.regions[0].id : null;
+  drawFeeds();
+  drawRegions();
 }
 
 async function check() {
@@ -184,6 +197,7 @@ async function check() {
       el('ul', {}, r.headlines.map(h => el('li', {}, h))),
     ));
     document.getElementById('name').value = already ? already.name : r.title;
+    if (!state.regions.length) update(await api('/api/state'));
     region = already ? already.region : (region || (state.regions[0] && state.regions[0].id));
     newRegion = null;
     drawRegions();
@@ -208,16 +222,16 @@ async function add() {
     });
     if (r.ok) {
       update(r);
-      document.getElementById('msg').textContent = '✓ ' + r.message;
+      say('✓ ' + r.message);
       document.getElementById('addBox').style.display = 'none';
       document.getElementById('result').replaceChildren();
       document.getElementById('url').value = '';
       found = null;
     } else {
-      document.getElementById('msg').textContent = r.error || 'Could not add';
+      say(r.error || 'Could not add', true);
     }
   } catch (e) {
-    document.getElementById('msg').textContent = e.message;
+    say(e.message, true);
   } finally {
     btn.disabled = false;
   }
@@ -227,7 +241,7 @@ document.getElementById('check').addEventListener('click', check);
 document.getElementById('url').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
 document.getElementById('add').addEventListener('click', add);
 
-api('/api/state').then(update).catch(e => { document.getElementById('msg').textContent = e.message; });
+api('/api/state').then(update).catch(e => say(e.message, true));
 </script>
 </body>
 </html>
