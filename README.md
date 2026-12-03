@@ -4,6 +4,32 @@
 
 An Android TV app that plays news from RSS feeds like a news channel. One story fills the screen, with its photo, headline and a short description, and moves on by itself. Stories are grouped by region, and a QR button opens the full story on your phone.
 
+## Screenshots
+
+**A story playing**: the photo from the feed, the headline and a short description, with Up next below. (News photos are blurred here because they belong to the publishers.)
+
+![A story playing](docs/screenshots/story.jpg)
+
+**Choose a region (▲)**:
+
+![The region picker](docs/screenshots/regions.jpg)
+
+**QR button**: scan to read the full story on your phone:
+
+![The QR pop-up](docs/screenshots/qr.jpg)
+
+**Sources (▼ → Sources)**: switch feeds on or off and move them between regions:
+
+![The Sources screen](docs/screenshots/sources.jpg)
+
+**Suggested feeds**: a checked list by region; OK adds one:
+
+![Suggested feeds](docs/screenshots/suggested.jpg)
+
+**Add a feed from your phone**: scan the code and paste a link on your phone (address blurred):
+
+![Add a feed from your phone](docs/screenshots/add-feed.jpg)
+
 ## On screen
 
 - **One story at a time.** The story's photo fills the right side, fading into the dark, and zooms in slowly. Stories without a photo get the region's colour instead. Each story stays for 12 seconds, shown by a progress bar.
