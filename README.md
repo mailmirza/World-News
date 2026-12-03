@@ -1,5 +1,7 @@
 # News Feeds
 
+<p><img src="docs/artwork/icon.png" width="96" alt="App icon"> &nbsp; <img src="docs/artwork/banner.png" width="256" alt="TV banner"></p>
+
 An Android TV app that plays news from RSS feeds like a news channel. One story fills the screen, with its photo, headline and a short description, and moves on by itself. Stories are grouped by region, and a QR button opens the full story on your phone.
 
 ## On screen
@@ -49,6 +51,10 @@ Release builds are signed with a key that is **not** in this repo. CI reads it f
 | `NEWSFEEDS_KEY_PASSWORD` | key password |
 
 Every update must be signed with the same key, or Android will refuse to install it over the existing app. Keep a backup of the keystore.
+
+## Artwork
+
+The app icon and TV banner are in [`docs/artwork`](docs/artwork).
 
 ## Tech
 
